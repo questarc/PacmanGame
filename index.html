@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Neon Pac-Man</title>
+<style>
+  :root { --yellow:#ffe600; --pink:#ff3df2; --cyan:#27f5ff; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background: radial-gradient(circle at 50% 30%, #1b0b3a, #05020f 70%); color:#fff;
+    font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; overflow:hidden; touch-action:none; user-select:none; }
+  #app { height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:8px; }
+  h1 { margin:0; font-size: clamp(20px,4vw,34px); letter-spacing:4px;
+    background: linear-gradient(90deg, var(--yellow), var(--pink), var(--cyan), var(--yellow)); background-size:300% 100%;
+    -webkit-background-clip:text; background-clip:text; color:transparent; animation: slide 6s linear infinite; }
+  @keyframes slide { to { background-position:300% 0; } }
+  #hud { display:flex; gap:clamp(10px,3vw,28px); font-weight:bold; font-size:clamp(13px,2.4vw,18px); text-shadow:0 0 8px currentColor; }
+  #hud span:nth-child(1){color:var(--yellow)} #hud span:nth-child(2){color:var(--pink)}
+  #hud span:nth-child(3){color:var(--cyan)} #hud span:nth-child(4){color:#8dff6a}
+  #wrap { position:relative; width:min(96vw, 78vh); aspect-ratio:1; }
+  canvas { width:100%; height:100%; border-radius:14px; box-shadow:0 0 40px #7a2cff88, 0 0 0 2px #7a2cff; background:#07031a; }
+  .overlay { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center;
+    background: rgba(5,2,20,.86); border-radius:14px; padding:18px; gap:12px; }
+  .overlay.hidden { display:none; }
+  .overlay h2 { margin:0; font-size:clamp(24px,6vw,44px); color:var(--yellow); text-shadow:0 0 18px var(--yellow); }
+  .overlay p { margin:0; font-size:clamp(13px,2.6vw,17px); line-height:1.5; color:#d9ccff; max-width:420px; }
+  input { font:inherit; padding:10px 14px; border-radius:10px; border:2px solid var(--pink); background:#150a30; color:#fff; text-align:center; width:min(260px,70%); }
+  button { font:inherit; font-weight:bold; cursor:pointer; padding:10px 26px; border-radius:999px; border:0; color:#1a0b3a;
+    background: linear-gradient(90deg, var(--yellow), #ff9d00); box-shadow:0 0 16px #ffb30088; }
+  button.alt { background: linear-gradient(90deg, var(--cyan), var(--pink)); color:#fff; box-shadow:0 0 16px #27f5ff66; }
+  button:hover { filter:brightness(1.15); transform:scale(1.04); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
+  #credits { overflow:hidden; justify-content:flex-start; }
+  #creditScroll { animation: roll 22s linear forwards; padding-top:100%; }
+  #creditScroll p { margin:14px auto; } #creditScroll b { color:var(--yellow); }
+  @keyframes roll { to { transform: translateY(-160%); } }
+  #tools { font-size:13px; color:#b9a6ff; display:flex; gap:12px; align-items:center; }
+  #tools button { padding:4px 14px; font-size:13px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>NEON PAC-MAN</h1>
+  <div id="hud"><span>SCORE <b id="score">0</b></span><span>BEST <b id="best">0</b></span><span>LEVEL <b id="level">1</b></span><span id="lives"></span></div>
+  <div id="wrap">
+    <canvas id="c" width="588" height="588"></canvas>
+
+    <div id="start" class="overlay">
+      <h2>NEON PAC-MAN</h2>
+      <p>The classic black &amp; white maze, reborn in glowing color with a groovy soundtrack.<br>
+         Eat every dot, grab power pellets, and turn the ghosts into snacks!</p>
+      <input id="name" maxlength="14" placeholder="Your name, hero?" autocomplete="off">
+      <div class="row"><button id="play">▶ PLAY</button><button class="alt" id="creditsBtn">★ Credits</button></div>
+      <p style="font-size:13px">Arrows / WASD or swipe to move · P pause · M music</p>
+    </div>
+
+    <div id="over" class="overlay hidden">
+      <h2 id="overTitle">GAME OVER</h2>
+      <p id="overText"></p>
+      <div class="row"><button id="again">↻ PLAY AGAIN</button><button class="alt" id="creditsBtn2">★ Credits</button></div>
+    </div>
+
+    <div id="paused" class="overlay hidden"><h2>PAUSED</h2><p>Take a breath, champ. Press P or tap to continue.</p></div>
+
+    <div id="credits" class="overlay hidden">
+      <div id="creditScroll">
+        <h2>★ CREDITS ★</h2>
+        <p>Thank you for playing, <b class="pname">Player</b>! You are the real star of this show.</p>
+        <p><b>Game design &amp; code</b><br>Built with GitHub Copilot</p>
+        <p><b>Music &amp; sound effects</b><br>Composed live in your browser with the Web Audio API</p>
+        <p><b>Inspired by</b><br>The 1980 arcade classic Pac-Man by Namco — a heartfelt tribute, all-new art &amp; code</p>
+        <p><b>Special thanks</b><br>Every ghost who gave their best chase 👻<br>And you, for eating all those dots!</p>
+        <p>You're amazing. Come back and beat your high score! 💛</p>
+      </div>
+    </div>
+  </div>
+  <div id="tools"><button class="alt" id="mute">🔊 Music on</button><span>Swipe on the maze to steer</span></div>
+</div>
+
+<script>
+"use strict";
+// ---------- Maze ----------
+const MAZE = [
+"#####################",
+"#o........#........o#",
+"#.###.###.#.###.###.#",
+"#...................#",
+"#.###.#.#####.#.###.#",
+"#.....#...#...#.....#",
+"#####.#.#####.#.#####",
+"#...................#",
+"#.#####.##-##.#####.#",
+"#.....#       #.....#",
+"......#       #......",
+"#.....#########.....#",
+"#.###.#.#####.#.###.#",
+"#.....#...#...#.....#",
+"#.###.###.#.###.###.#",
+"#o..#...........#..o#",
+"###.#.#.#####.#.#.###",
+"#.....#...#...#.....#",
+"#.#########.#########",
+"#...................#",
+"#####################"];
+const COLS = 21, ROWS = 21, T = 28;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+
+const DIRS = [[0,-1],[-1,0],[0,1],[1,0]];
+const THEMES = [
+  ['#2f6bff','#27f5ff'], ['#ff3df2','#ff9bf8'], ['#2bff88','#b6ffd6'], ['#ff8a1f','#ffd08a'], ['#a24bff','#d9b3ff']
+];
+const GHOSTS = [
+  {name:'Blinky', color:'#ff3b3b'}, {name:'Pinky', color:'#ff8ae8'},
+  {name:'Inky', color:'#27f5ff'}, {name:'Clyde', color:'#ffa43b'}
+];
+const PRAISE = ['Wakka wakka!','Nice moves!','You rock!','Fantastic!','Smooth!','Brilliant!','Unstoppable!','Chomp champ!','Legendary!','Superstar!'];
+const FRUITS = [['🍒',100],['🍓',300],['🍊',500],['🍎',700],['🍇',1000]];
+
+let grid, pelletsLeft, state, score, best = +localStorage.getItem('neonPacBest') || 0, lives, level, playerName = 'Player';
+let pac, ghosts, particles = [], popups = [], banner = null, fruit = null, time = 0, modeTimer = 0, scatter = true;
+let powerTimer = 0, ghostCombo = 0, stateTimer = 0, eatenCount = 0, nextPraise = 0, dotStreak = 0, shake = 0;
+
+function parseMaze() {
+  grid = MAZE.map(r => r.split(''));
+  pelletsLeft = 0;
+  for (const r of grid) for (const c of r) if (c === '.' || c === 'o') pelletsLeft++;
+}
+const wrapX = x => (x + COLS) % COLS;
+const tileAt = (x, y) => (y < 0 || y >= ROWS) ? '#' : grid[y][wrapX(x)];
+
+function canMove(e, d, isGhost) {
+  const t = tileAt(e.tx + d[0], e.ty + d[1]);
+  if (t === '#') return false;
+  if (t === '-') return isGhost && (e.mode === 'exit' || e.mode === 'eaten');
+  return true;
+}
+
+// BFS distance maps for ghosts returning to / leaving the house
+function bfs(gx, gy) {
+  const dist = Array.from({length: ROWS}, () => Array(COLS).fill(Infinity));
+  const q = [[gx, gy]]; dist[gy][gx] = 0;
+  while (q.length) {
+    const [x, y] = q.shift();
+    for (const d of DIRS) {
+      const nx = wrapX(x + d[0]), ny = y + d[1];
+      if (ny < 0 || ny >= ROWS || MAZE[ny][nx] === '#' || dist[ny][nx] !== Infinity) continue;
+      dist[ny][nx] = dist[y][x] + 1; q.push([nx, ny]);
+    }
+  }
+  return dist;
+}
+const distHome = bfs(10, 9), distOut = bfs(10, 7);
+
+// ---------- Setup ----------
+function newEntity(tx, ty) { return {tx, ty, dx:0, dy:0, p:0}; }
+
+function resetPositions() {
+  pac = Object.assign(newEntity(10, 15), {want:[0,0], mouth:0, dead:0, face:[-1,0]});
+  ghosts = GHOSTS.map((g, i) => Object.assign(newEntity(i === 0 ? 10 : 9 + (i - 1), i === 0 ? 7 : 10), {
+    ...g, mode: i === 0 ? 'normal' : 'wait', scared:false, release: i === 0 ? 0 : (i * 2.2) / (1 + level * 0.08), idx:i
+  }));
+  ghosts[0].dx = -1;
+  scatter = true; modeTimer = 0; powerTimer = 0; fruit = null;
+}
+
+function startGame() {
+  score = 0; lives = 3; level = 1; nextPraise = 500; eatenCount = 0;
+  parseMaze(); resetPositions(); updateHud();
+  state = 'ready'; stateTimer = 2.2;
+  say(`Let's go, ${playerName}!`, '#ffe600');
+  Music.start();
+}
+function nextLevel() {
+  level++; parseMaze(); resetPositions(); state = 'ready'; stateTimer = 2;
+  say(`Level ${level}! You're on fire, ${playerName}!`, '#27f5ff');
+  updateHud();
+}
+
+function updateHud() {
+  $('score').textContent = score; $('best').textContent = Math.max(best, score);
+  $('level').textContent = level; $('lives').textContent = '❤'.repeat(Math.max(lives, 0));
+}
+
+// ---------- Engagement ----------
+function say(text, color = '#fff', dur = 1.8) { banner = {text, color, t:dur, max:dur}; }
+function addScore(n, x, y, color) {
+  score += n; if (score > best) { best = score; localStorage.setItem('neonPacBest', best); }
+  if (x !== undefined) popups.push({text:'+' + n, x, y, t:0.9, color: color || '#fff'});
+  if (score >= nextPraise) {
+    const p = PRAISE[Math.floor(Math.random() * PRAISE.length)];
+    say(`${p} ${score} pts, ${playerName}!`, '#ff3df2'); Sfx.praise();
+    nextPraise += 1000 + 500 * Math.floor(nextPraise / 3000);
+  }
+  updateHud();
+}
+function burst(x, y, color, n = 12, speed = 120) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.283, s = speed * (0.4 + Math.random());
+    particles.push({x, y, vx:Math.cos(a) * s, vy:Math.sin(a) * s, t:0.6 + Math.random() * 0.4, color});
+  }
+}
+
+// ---------- Entity movement ----------
+function advance(e, speed, dt, choose, isGhost) {
+  if (e.dx === 0 && e.dy === 0) { choose(e); if (e.dx === 0 && e.dy === 0) return; }
+  e.p += speed * dt;
+  while (e.p >= 1) {
+    e.p -= 1; e.tx = wrapX(e.tx + e.dx); e.ty += e.dy;
+    choose(e);
+    if (e.dx === 0 && e.dy === 0) { e.p = 0; break; }
+  }
+}
+function setDir(e, d) { e.dx = d[0]; e.dy = d[1]; }
+
+function pacChoose(e) {
+  if (e.want[0] !== 0 || e.want[1] !== 0) {
+    if (canMove(e, e.want, false)) { setDir(e, e.want); e.face = e.want; return; }
+  }
+  if (!canMove(e, [e.dx, e.dy], false)) setDir(e, [0, 0]);
+}
+
+function ghostChoose(g) {
+  if (g.mode === 'eaten' && g.tx === 10 && g.ty === 9) { g.mode = 'exit'; g.scared = false; }
+  if (g.mode === 'exit' && g.ty === 7) g.mode = 'normal';
+  let opts = DIRS.filter(d => canMove(g, d, true) && !(d[0] === -g.dx && d[1] === -g.dy && (g.dx || g.dy)));
+  if (!opts.length) opts = DIRS.filter(d => canMove(g, d, true));
+  if (!opts.length) return setDir(g, [0, 0]);
+  let best, bestScore = Infinity;
+  if (g.mode === 'eaten' || g.mode === 'exit') {
+    const map = g.mode === 'eaten' ? distHome : distOut;
+    for (const d of opts) { const s = map[g.ty + d[1]][wrapX(g.tx + d[0])]; if (s < bestScore) { bestScore = s; best = d; } }
+  } else if (g.scared) {
+    best = opts[Math.floor(Math.random() * opts.length)];
+  } else {
+    const [tx, ty] = ghostTarget(g);
+    for (const d of opts) {
+      const nx = g.tx + d[0], ny = g.ty + d[1], s = (nx - tx) ** 2 + (ny - ty) ** 2 + Math.random() * 0.01;
+      if (s < bestScore) { bestScore = s; best = d; }
+    }
+  }
+  setDir(g, best);
+}
+function ghostTarget(g) {
+  const px = pac.tx, py = pac.ty, corners = [[19,1],[1,1],[19,19],[1,19]];
+  if (scatter) return corners[g.idx];
+  switch (g.idx) {
+    case 0: return [px, py];
+    case 1: return [px + pac.face[0] * 4, py + pac.face[1] * 4];
+    case 2: return [px + (px - ghosts[0].tx), py + (py - ghosts[0].ty)];
+    default: return Math.hypot(px - g.tx, py - g.ty) > 6 ? [px, py] : corners[3];
+  }
+}
+
+// ---------- Update ----------
+function update(dt) {
+  time += dt;
+  if (shake > 0) shake -= dt;
+  if (banner && (banner.t -= dt) <= 0) banner = null;
+  popups = popups.filter(p => (p.t -= dt, p.y -= 30 * dt, p.t > 0));
+  particles = particles.filter(p => (p.t -= dt, p.x += p.vx * dt, p.y += p.vy * dt, p.vx *= 0.96, p.vy *= 0.96, p.t > 0));
+  if (state === 'ready') { if ((stateTimer -= dt) <= 0) state = 'play'; return; }
+  if (state === 'dying') {
+    pac.dead += dt;
+    if (pac.dead > 1.5) {
+      if (lives <= 0) return endGame();
+      resetPositions(); state = 'ready'; stateTimer = 1.6; say(`Shake it off, ${playerName}! Try again!`, '#27f5ff');
+    }
+    return;
+  }
+  if (state === 'clear') {
+    if ((stateTimer -= dt) <= 0) nextLevel();
+    return;
+  }
+  if (state !== 'play') return;
+
+  modeTimer += dt;
+  if (modeTimer > (scatter ? 6 : 18)) { scatter = !scatter; modeTimer = 0; ghosts.forEach(g => { if (g.mode === 'normal') { g.dx *= -1; g.dy *= -1; g.p = g.p ? 1 - g.p : 0; if (g.dx || g.dy) { g.tx = wrapX(g.tx - g.dx); g.ty -= g.dy; } } }); }
+  if (powerTimer > 0 && (powerTimer -= dt) <= 0) { ghosts.forEach(g => g.scared = false); Music.setScared(false); }
+
+  // Pac-Man
+  const [wx, wy] = pac.want;
+  if ((wx || wy) && (pac.dx || pac.dy) && wx === -pac.dx && wy === -pac.dy) {
+    pac.tx = wrapX(pac.tx + pac.dx); pac.ty += pac.dy; pac.p = 1 - pac.p; setDir(pac, pac.want); pac.face = pac.want;
+  }
+  advance(pac, 6.4 + level * 0.15, dt, pacChoose);
+  if (pac.dx || pac.dy) pac.mouth += dt * 14;
+  const px = pac.tx + pac.dx * pac.p, py = pac.ty + pac.dy * pac.p;
+  const ex = wrapX(Math.round(px)), ey = Math.round(py), cell = grid[ey] && grid[ey][ex];
+  if (cell === '.' || cell === 'o') {
+    grid[ey][ex] = ' '; pelletsLeft--; dotStreak++;
+    burst((ex + .5) * T, (ey + .5) * T, cell === 'o' ? '#fff' : '#ffe600', cell === 'o' ? 22 : 4, cell === 'o' ? 200 : 70);
+    if (cell === 'o') {
+      addScore(50, (ex + .5) * T, (ey + .5) * T, '#ff3df2'); Sfx.power();
+      powerTimer = Math.max(3, 8 - level * 0.7); ghostCombo = 0; Music.setScared(true);
+      ghosts.forEach(g => { if (g.mode === 'normal') { g.scared = true; g.dx *= -1; g.dy *= -1; g.p = g.p ? 1 - g.p : 0; if (g.dx || g.dy) { g.tx = wrapX(g.tx - g.dx); g.ty -= g.dy; } } });
+    } else { addScore(10); Sfx.dot(); }
+    if (dotStreak > 0 && dotStreak % 40 === 0) say(`${dotStreak} dots in a row! ${PRAISE[(dotStreak / 40) % PRAISE.length | 0]}`, '#8dff6a');
+    if (pelletsLeft === 70 || pelletsLeft === 30) spawnFruit();
+    if (pelletsLeft <= 0) { state = 'clear'; stateTimer = 2.2; Sfx.clear(); say(`LEVEL CLEAR! You're a legend, ${playerName}!`, '#ffe600', 2.2); burst(px * T + T / 2, py * T + T / 2, '#ffe600', 60, 260); return; }
+  }
+  if (fruit) {
+    if (Math.hypot(px - fruit.x, py - fruit.y) < 0.7) {
+      const f = FRUITS[(level - 1) % FRUITS.length]; addScore(f[1], (fruit.x + .5) * T, (fruit.y + .5) * T, '#8dff6a');
+      Sfx.fruit(); say(`Yum! Bonus snack, ${playerName}!`, '#8dff6a'); burst((fruit.x + .5) * T, (fruit.y + .5) * T, '#8dff6a', 20); fruit = null;
+    } else if ((fruit.t -= dt) <= 0) fruit = null;
+  }
+
+  // Ghosts
+  for (const g of ghosts) {
+    if (g.mode === 'wait') {
+      if ((g.release -= dt) <= 0) g.mode = 'exit';
+      continue;
+    }
+    const sp = g.mode === 'eaten' ? 13 : g.mode === 'exit' ? 5 : g.scared ? 3.2 : 5 + level * 0.25;
+    advance(g, sp, dt, ghostChoose, true);
+    const gx = g.tx + g.dx * g.p, gy = g.ty + g.dy * g.p;
+    if (g.mode !== 'wait' && g.mode !== 'eaten' && Math.hypot(gx - px, gy - py) < 0.65) {
+      if (g.scared) {
+        g.mode = 'eaten'; g.scared = false; ghostCombo++; eatenCount++;
+        const pts = 200 * 2 ** (ghostCombo - 1);
+        addScore(pts, gx * T + T / 2, gy * T + T / 2, g.color); Sfx.eatGhost(ghostCombo); burst(gx * T + T / 2, gy * T + T / 2, g.color, 24, 220); shake = 0.15;
+        say(ghostCombo > 1 ? `COMBO x${ghostCombo}! Incredible, ${playerName}!` : `${g.name} got chomped!`, g.color);
+        if (!ghosts.some(o => o.scared)) Music.setScared(false);
+      } else { die(); return; }
+    }
+  }
+}
+
+function spawnFruit() { fruit = {x:10, y:12 === 12 ? 15 : 15, t:10}; fruit.y = 7; }
+
+function die() {
+  state = 'dying'; pac.dead = 0; lives--; dotStreak = 0; powerTimer = 0; Music.setScared(false); Sfx.die(); shake = 0.3; updateHud();
+}
+
+function endGame() {
+  state = 'over'; Music.stop();
+  const record = score >= best && score > 0;
+  const rank = score > 8000 ? 'Arcade Legend 🏆' : score > 4000 ? 'Ghost Hunter 👑' : score > 1500 ? 'Dot Devourer ⭐' : 'Rising Chomper 🌱';
+  $('overTitle').textContent = record ? 'NEW HIGH SCORE!' : 'GAME OVER';
+  $('overText').innerHTML = `Amazing run, <b>${playerName}</b>!<br>You scored <b style="color:#ffe600">${score}</b> and reached level <b>${level}</b>.<br>Rank: <b>${rank}</b><br>` +
+    (record ? 'You just set the bar for everyone else. Incredible! 🎉' : `Best: ${best}. So close — one more try?`);
+  $('over').classList.remove('hidden');
+}
+
+// ---------- Drawing ----------
+function draw() {
+  const [wall, glow] = THEMES[(level - 1) % THEMES.length] || THEMES[0];
+  ctx.save();
+  if (shake > 0) ctx.translate((Math.random() - .5) * 8, (Math.random() - .5) * 8);
+  const bg = ctx.createLinearGradient(0, 0, 0, cv.height);
+  bg.addColorStop(0, '#0a0524'); bg.addColorStop(1, '#13063a');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, cv.width, cv.height);
+
+  const flash = state === 'clear' && Math.floor(time * 6) % 2 === 0;
+  ctx.shadowBlur = 12; ctx.shadowColor = flash ? '#fff' : glow;
+  ctx.fillStyle = flash ? '#fff' : wall + '55'; ctx.strokeStyle = flash ? '#fff' : glow; ctx.lineWidth = 2;
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    const c = MAZE[y][x];
+    if (c === '#') {
+      ctx.beginPath(); ctx.roundRect(x * T + 3, y * T + 3, T - 6, T - 6, 7); ctx.fill(); ctx.stroke();
+    } else if (c === '-') {
+      ctx.shadowColor = '#ff3df2'; ctx.fillStyle = '#ff3df2'; ctx.fillRect(x * T, y * T + T / 2 - 2, T, 4);
+      ctx.fillStyle = wall + '55'; ctx.shadowColor = glow;
+    }
+  }
+  ctx.shadowBlur = 0;
+
+  // pellets
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    const c = grid[y][x];
+    if (c === '.') {
+      ctx.fillStyle = `hsl(${(x * 18 + y * 12 + time * 60) % 360},100%,72%)`;
+      ctx.beginPath(); ctx.arc(x * T + T / 2, y * T + T / 2, 2.6, 0, 6.283); ctx.fill();
+    } else if (c === 'o') {
+      const r = 7 + Math.sin(time * 8) * 2;
+      ctx.shadowBlur = 16; ctx.shadowColor = '#ff3df2'; ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(x * T + T / 2, y * T + T / 2, r, 0, 6.283); ctx.fill(); ctx.shadowBlur = 0;
+    }
+  }
+
+  if (fruit) {
+    ctx.font = '22px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(FRUITS[(level - 1) % FRUITS.length][0], (fruit.x + .5) * T, (fruit.y + .5) * T + Math.sin(time * 6) * 2);
+  }
+
+  ghosts.forEach(drawGhost);
+  drawPac();
+
+  for (const p of particles) { ctx.globalAlpha = Math.max(p.t, 0); ctx.fillStyle = p.color; ctx.fillRect(p.x - 2, p.y - 2, 4, 4); }
+  ctx.globalAlpha = 1;
+  ctx.font = 'bold 16px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const p of popups) { ctx.globalAlpha = Math.min(1, p.t * 2); ctx.fillStyle = p.color; ctx.fillText(p.text, p.x, p.y); }
+  ctx.globalAlpha = 1;
+
+  if (state === 'ready') {
+    ctx.font = 'bold 22px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#ffe600'; ctx.shadowBlur = 12; ctx.shadowColor = '#ffe600';
+    ctx.fillText('READY!', 10.5 * T, 12 * T + T / 2); ctx.shadowBlur = 0;
+  }
+  if (banner) {
+    const a = Math.min(1, banner.t * 2, (banner.max - banner.t) * 6), s = 1 + (1 - Math.min(1, (banner.max - banner.t) * 5)) * 0.4;
+    ctx.save(); ctx.globalAlpha = a; ctx.translate(cv.width / 2, 12 * T + T / 2 + (state === 'ready' ? 40 : 0)); ctx.scale(s, s);
+    ctx.font = 'bold 22px "Trebuchet MS", sans-serif'; ctx.fillStyle = banner.color; ctx.shadowBlur = 14; ctx.shadowColor = banner.color;
+    ctx.lineWidth = 4; ctx.strokeStyle = '#0008'; ctx.strokeText(banner.text, 0, 0); ctx.fillText(banner.text, 0, 0); ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawPac() {
+  const x = (pac.tx + pac.dx * pac.p + .5) * T, y = (pac.ty + pac.dy * pac.p + .5) * T, r = T / 2 - 2;
+  const ang = Math.atan2(pac.face[1], pac.face[0]);
+  ctx.save(); ctx.translate(x, y);
+  ctx.shadowBlur = 18; ctx.shadowColor = '#ffe600';
+  const g = ctx.createRadialGradient(-3, -4, 2, 0, 0, r); g.addColorStop(0, '#fffbb0'); g.addColorStop(1, '#ffd500'); ctx.fillStyle = g;
+  let m;
+  if (state === 'dying') m = Math.min(pac.dead / 1.3, 1) * Math.PI;
+  else m = (Math.abs(Math.sin(pac.mouth)) * 0.9 + 0.05) * 0.8;
+  ctx.rotate(state === 'dying' ? -Math.PI / 2 : ang);
+  ctx.beginPath();
+  if (state === 'dying' && m >= Math.PI) { ctx.restore(); return; }
+  ctx.moveTo(0, 0); ctx.arc(0, 0, r, m, 6.283 - m); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+function drawGhost(g) {
+  if (g.mode === 'wait' && state === 'dying') return;
+  const bob = g.mode === 'wait' ? Math.sin(time * 5 + g.idx) * 3 : 0;
+  const x = (g.tx + g.dx * g.p + .5) * T, y = (g.ty + g.dy * g.p + .5) * T + bob, r = T / 2 - 2;
+  const blink = g.scared && powerTimer < 2 && Math.floor(time * 6) % 2;
+  ctx.save(); ctx.translate(x, y);
+  if (g.mode !== 'eaten') {
+    const col = g.scared ? (blink ? '#fff' : '#3a4bff') : g.color;
+    ctx.shadowBlur = 14; ctx.shadowColor = col; ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(0, -1, r, Math.PI, 0); ctx.lineTo(r, r);
+    const w = Math.sin(time * 14) * 2;
+    for (let i = 0; i < 4; i++) ctx.lineTo(r - (i + .5) * (r / 2), r - 4 + (i % 2 ? 0 : 4) + w * (i % 2 ? 1 : -1));
+    ctx.lineTo(-r, r); ctx.closePath(); ctx.fill(); ctx.shadowBlur = 0;
+  }
+  if (g.scared && g.mode !== 'eaten') {
+    ctx.fillStyle = blink ? '#f33' : '#ffe'; ctx.fillRect(-5, -4, 3, 3); ctx.fillRect(3, -4, 3, 3);
+    ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1.5; ctx.beginPath();
+    for (let i = -6; i <= 6; i += 3) ctx.lineTo(i, 5 + (i % 6 ? -2 : 0)); ctx.stroke();
+  } else {
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.ellipse(-5, -3, 4, 5, 0, 0, 6.283); ctx.ellipse(5, -3, 4, 5, 0, 0, 6.283); ctx.fill();
+    ctx.fillStyle = '#1a2cff';
+    const ox = g.dx * 2, oy = g.dy * 2;
+    ctx.beginPath(); ctx.arc(-5 + ox, -3 + oy, 2.2, 0, 6.283); ctx.arc(5 + ox, -3 + oy, 2.2, 0, 6.283); ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ---------- Audio ----------
+const Sfx = (() => {
+  let flip = 0;
+  const tone = (f, d, type = 'square', vol = 0.08, when = 0, slide = 0) => {
+    const a = Music.ctx(); if (!a || Music.muted) return;
+    const t = a.currentTime + when, o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(slide, 20), t + d);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g).connect(a.destination); o.start(t); o.stop(t + d + 0.02);
+  };
+  return {
+    dot() { flip ^= 1; tone(flip ? 520 : 390, 0.07, 'square', 0.05); },
+    power() { tone(200, 0.4, 'sawtooth', 0.09, 0, 900); },
+    eatGhost(c) { tone(300 * c, 0.3, 'square', 0.09, 0, 1400); },
+    fruit() { [660, 880, 1320].forEach((f, i) => tone(f, 0.12, 'triangle', 0.1, i * 0.07)); },
+    praise() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.12, 'triangle', 0.08, i * 0.06)); },
+    die() { tone(700, 1.2, 'sawtooth', 0.1, 0, 60); },
+    clear() { [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => tone(f, 0.18, 'square', 0.07, i * 0.1)); }
+  };
+})();
+
+const Music = (() => {
+  let actx, master, timer, step = 0, nextT = 0, running = false, scared = false, muted = false;
+  const roots = [110, 87.31, 130.81, 98], chords = [[220, 261.63, 329.63], [174.61, 220, 261.63], [261.63, 329.63, 392], [196, 246.94, 293.66]];
+  const L = [440, 523.25, 587.33, 659.25, 783.99, 880];
+  const mel = [
+    [0,-1,2,-1,3,-1,2,0, 1,-1,0,-1,1,2,3,-1],
+    [3,-1,4,-1,3,2,1,-1, 2,-1,3,-1,2,1,0,-1],
+    [4,-1,5,-1,4,3,2,-1, 3,-1,4,-1,3,2,1,-1],
+    [2,3,4,3,2,1,0,1, 2,-1,3,4,5,-1,4,-1]
+  ];
+  function ctxGet() {
+    if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+      actx = new AC(); master = actx.createGain(); master.gain.value = 0.55; master.connect(actx.destination); }
+    if (actx.state === 'suspended') actx.resume();
+    return actx;
+  }
+  function note(f, t, d, type, vol) {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.value = f; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g).connect(master); o.start(t); o.stop(t + d + 0.02);
+  }
+  function noise(t, d, vol, hp) {
+    const len = Math.floor(actx.sampleRate * d), buf = actx.createBuffer(1, len, actx.sampleRate), data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    const s = actx.createBufferSource(), g = actx.createGain(), f = actx.createBiquadFilter();
+    f.type = 'highpass'; f.frequency.value = hp; s.buffer = buf; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    s.connect(f).connect(g).connect(master); s.start(t);
+  }
+  function schedule() {
+    const bpm = scared ? 156 : 128, sd = 60 / bpm / 4;
+    while (nextT < actx.currentTime + 0.15) {
+      const bar = (step >> 4) & 3, s = step & 15, t = nextT, sh = scared ? 1.0595 : 1;
+      if (s % 4 === 0) { note(roots[bar] * sh, t, sd * 3.5, 'triangle', 0.3); noise(t, 0.12, 0.25, 100); }
+      else if (s % 4 === 2) note(roots[bar] * 2 * sh, t, sd * 1.5, 'triangle', 0.14);
+      if (s % 8 === 4) noise(t, 0.1, 0.18, 1800);
+      if (s % 2 === 1) noise(t, 0.03, 0.07, 7000);
+      note(chords[bar][[0, 1, 2, 1][s & 3]] * sh, t, sd * 1.2, 'square', 0.05);
+      const m = mel[bar][s]; if (m >= 0) note(L[m] * (scared ? 1.5 : 1), t, sd * 1.8, scared ? 'sawtooth' : 'square', 0.07);
+      nextT += sd; step++;
+    }
+  }
+  return {
+    ctx: ctxGet,
+    get muted() { return muted; },
+    start() { if (!ctxGet() || running) return; running = true; step = 0; nextT = actx.currentTime + 0.1; timer = setInterval(() => { if (!muted) schedule(); else nextT = actx.currentTime + 0.1; }, 25); },
+    stop() { running = false; clearInterval(timer); },
+    setScared(v) { scared = v; },
+    toggle() { muted = !muted; master && (master.gain.value = muted ? 0 : 0.55); return muted; }
+  };
+})();
+
+// ---------- Input & UI ----------
+const KEYS = {ArrowUp:0, KeyW:0, ArrowLeft:1, KeyA:1, ArrowDown:2, KeyS:2, ArrowRight:3, KeyD:3};
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.code !== 'Enter') return;
+  if (e.code in KEYS) { if (pac) pac.want = DIRS[KEYS[e.code]]; e.preventDefault(); }
+  else if (e.code === 'KeyP') togglePause();
+  else if (e.code === 'KeyM') toggleMute();
+  else if (e.code === 'Enter' && !$('start').classList.contains('hidden')) begin();
+});
+let touch = null;
+cv.addEventListener('touchstart', e => { touch = [e.touches[0].clientX, e.touches[0].clientY]; }, {passive:true});
+cv.addEventListener('touchmove', e => {
+  if (!touch || !pac) return;
+  const dx = e.touches[0].clientX - touch[0], dy = e.touches[0].clientY - touch[1];
+  if (Math.hypot(dx, dy) > 18) { pac.want = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? DIRS[3] : DIRS[1]) : (dy > 0 ? DIRS[2] : DIRS[0]); touch = [e.touches[0].clientX, e.touches[0].clientY]; }
+}, {passive:true});
+
+function begin() {
+  playerName = ($('name').value.trim() || 'Player').replace(/[<>&]/g, '');
+  document.querySelectorAll('.pname').forEach(n => n.textContent = playerName);
+  $('start').classList.add('hidden'); $('over').classList.add('hidden'); startGame();
+}
+function togglePause() {
+  if (state === 'play' || state === 'ready') { state = 'paused'; $('paused').classList.remove('hidden'); }
+  else if (state === 'paused') { state = 'play'; $('paused').classList.add('hidden'); }
+}
+function toggleMute() { $('mute').textContent = Music.toggle() ? '🔇 Music off' : '🔊 Music on'; }
+function showCredits() {
+  document.querySelectorAll('.pname').forEach(n => n.textContent = $('name').value.trim() || playerName);
+  const c = $('credits'), s = $('creditScroll'); c.classList.remove('hidden');
+  s.style.animation = 'none'; void s.offsetWidth; s.style.animation = '';
+}
+$('play').onclick = begin; $('again').onclick = begin;
+$('creditsBtn').onclick = $('creditsBtn2').onclick = showCredits;
+$('credits').onclick = () => $('credits').classList.add('hidden');
+$('creditScroll').addEventListener('animationend', () => $('credits').classList.add('hidden'));
+$('paused').onclick = togglePause; $('mute').onclick = toggleMute;
+document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') togglePause(); });
+
+// ---------- Main loop ----------
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (state !== 'paused') update(dt);
+  draw(); requestAnimationFrame(frame);
+}
+level = 1; lives = 3; score = 0; state = 'menu'; parseMaze(); resetPositions(); updateHud();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
